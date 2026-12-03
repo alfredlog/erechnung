@@ -32,9 +32,17 @@
   {% if u.paid %}Dein Tarif: <b>{{ p.name }}</b> ({{ "jährlich" if u.sub.interval == "year" else "monatlich" }}){% if u.sub.cancel_at_period_end and u.sub.current_period_end %} – gekündigt zum {{ u.sub.current_period_end.strftime("%d.%m.%Y") }}{% elif u.sub.current_period_end %} – verlängert sich am {{ u.sub.current_period_end.strftime("%d.%m.%Y") }}{% endif %}.
     {% if u.sub.status == "past_due" %}<br><span class="badge error">Zahlung fehlgeschlagen</span> Bitte Zahlungsmethode im Kundenportal prüfen.{% endif %}
   {% elif u.trial_days is not none %}Du testest gerade <b>{{ p.name }}</b> kostenlos – noch <b>{{ u.trial_days }} Tage</b>. Danach geht es automatisch mit Free weiter, wenn du keinen Tarif wählst. Keine Kreditkarte nötig.
+  {% elif u.grant %}Dein Tarif: <b>{{ p.name }}</b> – kostenlos freigeschaltet bis <b>{{ u.grant.ends_at.strftime("%d.%m.%Y") }}</b>. Danach geht es automatisch mit Free weiter, wenn du keinen Tarif wählst.
   {% else %}Dein Tarif: <b>Free</b>.{% endif %}
+  {% if u.paid and u.grant %}<br>Zusätzlich freigeschaltet: <b>{{ PLANS[u.grant.plan].name }}</b> bis {{ u.grant.ends_at.strftime("%d.%m.%Y") }}.{% endif %}
 </p>
 {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% if is_owner and not u.paid %}
+<form method="post" action="/tarif/gutschein" class="row" style="margin:4px 0 18px">
+  <input id="gutschein" type="text" name="code" aria-label="Gutschein-Code" placeholder="Gutschein-Code, z. B. PILOT-7KQ2" style="max-width:280px" autocomplete="off" required>
+  <button class="ghost">Gutschein einlösen</button>
+</form>
+{% endif %}
 
 <div class="usage">
   {% for label, used, limit in [("Eingangsrechnungen diesen Monat", u.inbound, p.inbound), ("Geschriebene Rechnungen diesen Monat", u.outbound, p.outbound)] %}

@@ -134,6 +134,42 @@ def trial_reminders(db: Session, now: datetime) -> int:
     return sent
 
 
+def grant_reminders(db: Session, now: datetime) -> int:
+    """Free access (admin or voucher): reminder 7 days before the end, and a note when it has ended."""
+    from app.core.tables import AccessGrant
+    from app.services import billing, grants
+    base = settings.base_url.rstrip("/")
+    sent = 0
+    rows = db.scalars(select(AccessGrant).where(AccessGrant.revoked_at.is_(None),
+                                                AccessGrant.ends_at > now - timedelta(days=2),
+                                                AccessGrant.ends_at < now + timedelta(days=7)))
+    for g in rows:
+        end = billing._aware(g.ends_at)
+        sub = db.scalar(select(Subscription).where(Subscription.organization_id == g.organization_id))
+        if sub is not None and billing.has_paid_plan(sub):
+            continue  # pays already: nothing changes for them
+        best = grants.active_grant(db, g.organization_id, now)
+        if best is not None and best.id != g.id and billing._aware(best.ends_at) > end:
+            continue  # another free access runs longer
+        plan = billing.PLANS[g.plan].name
+        ended = end <= now
+        kind = "grant_ended" if ended else "grant_ending"
+        if ended:
+            subject = f"Dein kostenloser Zugang zu {settings.app_name} ist beendet"
+            text = (f"dein kostenloser Zugang zum Tarif {plan} ist beendet. Dein Konto läuft im Tarif Free weiter "
+                    "(5 Eingangsrechnungen im Monat) – es geht nichts verloren.")
+        else:
+            subject = f"Dein kostenloser Zugang endet am {end.astimezone(TZ):%d.%m.%Y}"
+            text = (f"dein kostenloser Zugang zum Tarif {plan} endet am {end.astimezone(TZ):%d.%m.%Y}. "
+                    "Wenn du weitermachen möchtest, wähle vorher einen Tarif – die erste Zahlung fällt erst "
+                    "nach dem Ende deines kostenlosen Zugangs an. Sonst läuft dein Konto im Tarif Free weiter.")
+        body = f"Hallo,\n\n{text}\n\nTarif wählen: {base}/tarif\n\nViele Grüße\n{settings.app_name}"
+        for owner in db.scalars(select(User).where(User.organization_id == g.organization_id,
+                                                   User.role == "owner")):
+            sent += _send(db, owner, kind, str(g.id), subject, body)
+    return sent
+
+
 def run_due(db: Session, now: datetime | None = None) -> int:
     """Called by the worker about once a minute."""
     if not outbox.enabled():
@@ -145,4 +181,5 @@ def run_due(db: Session, now: datetime | None = None) -> int:
         sent += daily_digests(db, local.date().isoformat())
     if settings.billing_enabled and local.hour >= DIGEST_HOUR:
         sent += trial_reminders(db, now)
+        sent += grant_reminders(db, now)
     return sent

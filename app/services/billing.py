@@ -89,14 +89,20 @@ def in_trial(sub: Subscription) -> bool:
 
 
 def effective_plan(db: Session, org: Organization) -> Plan:
+    """The best of: paid Stripe plan, free trial, plan given for free (admin or voucher)."""
     if not settings.billing_enabled:
         return UNLIMITED
+    from app.services import grants
     sub = subscription(db, org)
+    options = ["free"]
     if has_paid_plan(sub):
-        return PLANS[sub.plan]
+        options.append(sub.plan)
     if in_trial(sub):
-        return PLANS[TRIAL_PLAN]
-    return PLANS["free"]
+        options.append(TRIAL_PLAN)
+    g = grants.active_grant(db, org.id)
+    if g is not None:
+        options.append(g.plan)
+    return PLANS[max(options, key=lambda k: grants.RANK[k])]
 
 
 def _month_start() -> datetime:
@@ -132,7 +138,9 @@ def usage(db: Session, org: Organization) -> dict:
     trial_days = None
     if sub is not None and in_trial(sub):
         trial_days = max((_aware(sub.trial_ends_at) - datetime.now(UTC)).days, 0)
-    return {"plan": plan, "enabled": settings.billing_enabled, "sub": sub, "trial_days": trial_days,
+    from app.services import grants
+    g = grants.active_grant(db, org.id) if sub is not None else None
+    return {"plan": plan, "enabled": settings.billing_enabled, "sub": sub, "trial_days": trial_days, "grant": g,
             "paid": bool(sub and has_paid_plan(sub)),
             "inbound": inbound_used(db, org.id), "outbound": outbound_used(db, org.id)}
 
@@ -326,8 +334,13 @@ def checkout_url(db: Session, org: Organization, email: str, plan: str, interval
         "subscription_data": {"metadata": {"org_id": org.id}},
         "metadata": {"org_id": org.id},
     }
-    trial_end = _aware(sub.trial_ends_at)
-    if in_trial(sub) and trial_end and trial_end - datetime.now(UTC) > timedelta(days=2):
+    from app.services import grants
+    trial_end = _aware(sub.trial_ends_at) if in_trial(sub) else None
+    g = grants.active_grant(db, org.id)
+    if g is not None and (trial_end is None or _aware(g.ends_at) > trial_end):
+        trial_end = _aware(g.ends_at)  # free access given: first payment only when it ends
+    left = trial_end - datetime.now(UTC) if trial_end else None
+    if left and timedelta(days=2) < left < timedelta(days=720):  # Stripe allows at most 2 years
         data["subscription_data"]["trial_end"] = int(trial_end.timestamp())  # keep the remaining free days
     return stripe("POST", "/v1/checkout/sessions", data)["url"]
 

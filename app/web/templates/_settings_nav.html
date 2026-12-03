@@ -4,4 +4,5 @@
   <a href="/tarif" class="{{ 'on' if nav == 'tarif' }}">Tarif</a>
   <a href="/eingangsadresse">Rechnungen per E-Mail</a>
   <a href="/konto">Mein Konto</a>
+  {% if is_admin %}<a href="/admin" class="{{ 'on' if nav == 'admin' }}">Admin</a>{% endif %}
 </nav>

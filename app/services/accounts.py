@@ -69,6 +69,9 @@ def user_for_token(db: Session, token: str | None) -> User | None:
     expires = s.expires_at if s.expires_at.tzinfo else s.expires_at.replace(tzinfo=UTC)
     if expires < datetime.now(UTC):
         return None
+    from app.services import grants
+    if grants.is_blocked(db, s.user.organization_id):
+        return None
     return s.user
 
 

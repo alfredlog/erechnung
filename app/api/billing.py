@@ -40,6 +40,18 @@ def checkout(plan: str = Form(...), interval: str = Form("month"), user: User = 
         return RedirectResponse(f"/tarif?error={quote(str(exc))}", 303)
 
 
+@router.post("/tarif/gutschein")
+def redeem_voucher(code: str = Form(""), user: User = Depends(require_owner), db: Session = Depends(get_db)):
+    from urllib.parse import quote
+    from app.services import grants
+    try:
+        grants.redeem(db, code, db.get(Organization, user.organization_id), user.email)
+    except grants.GrantError as exc:
+        db.rollback()
+        return RedirectResponse(f"/tarif?error={quote(str(exc))}", 303)
+    return RedirectResponse("/tarif?m=voucher", 303)
+
+
 @router.post("/tarif/portal")
 def portal(user: User = Depends(require_owner), db: Session = Depends(get_db)):
     from urllib.parse import quote

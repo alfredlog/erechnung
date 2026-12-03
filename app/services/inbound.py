@@ -110,8 +110,12 @@ def lookup(db: Session, address: str) -> int | None:
     if not local or not settings.inbound_domain or domain != settings.inbound_domain:
         return None
     local = local.split("+", 1)[0]
-    return (db.scalar(select(InboundAddress.organization_id).where(InboundAddress.local_part == local))
-            or db.scalar(select(InboundFormerAddress.organization_id).where(InboundFormerAddress.local_part == local)))
+    org_id = (db.scalar(select(InboundAddress.organization_id).where(InboundAddress.local_part == local))
+              or db.scalar(select(InboundFormerAddress.organization_id).where(InboundFormerAddress.local_part == local)))
+    from app.services import grants
+    if org_id is not None and grants.is_blocked(db, org_id):
+        return None  # blocked company: mails are refused like for an unknown address
+    return org_id
 
 
 def _header(msg: Message, name: str) -> str:

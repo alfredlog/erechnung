@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import COOKIE, optional_user, page, set_session_cookie
 from app.core.config import settings
 from app.core.db import get_db
-from app.services import accounts, outbox
+from app.services import accounts, grants, outbox
 
 log = logging.getLogger(__name__)
 
@@ -26,34 +26,61 @@ def login_page(request: Request, user=Depends(optional_user)):
 @router.post("/anmelden")
 def login(request: Request, email: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
     user = accounts.authenticate(db, email, password)
+    if user is not None and grants.is_blocked(db, user.organization_id):
+        return page(request, "anmelden.html", None, email=email, allow_registration=settings.allow_registration,
+                    error="Dieses Konto ist gesperrt. Bitte wende dich an "
+                          f"{settings.operator_email or 'den Support'}.")
     if user is None:
         return page(request, "anmelden.html", None, error="E-Mail oder Passwort falsch.", email=email,
                     allow_registration=settings.allow_registration)
+    from app.services import audit
+    audit.log(db, user.organization_id, "login", user_id=user.id)  # shown as "last login" on the admin page
     resp = RedirectResponse("/eingang", 303)
     set_session_cookie(resp, accounts.start_session(db, user))
     return resp
 
 
+def _voucher(db: Session, code: str, email: str = "") -> tuple[str, str]:
+    """(text shown for a valid voucher, error) – opening the page does not use the voucher."""
+    if not code.strip():
+        return "", ""
+    try:
+        return grants.label(grants.check_code(db, code, email=email)), ""
+    except grants.GrantError as exc:
+        return "", str(exc)
+
+
 @router.get("/registrieren", response_class=HTMLResponse)
-def register_page(request: Request):
+def register_page(request: Request, code: str = "", db: Session = Depends(get_db)):
     if not settings.allow_registration:
         return RedirectResponse("/anmelden", 303)
-    return page(request, "registrieren.html", None)
+    voucher, voucher_error = _voucher(db, code)
+    return page(request, "registrieren.html", None, code=grants.normalize(code), voucher=voucher,
+                voucher_error=voucher_error, noindex=bool(code))
 
 
 @router.post("/registrieren")
 def register(request: Request, company: str = Form(""), email: str = Form(""), password: str = Form(""),
-             accept: str = Form(""), db: Session = Depends(get_db)):
+             accept: str = Form(""), code: str = Form(""), db: Session = Depends(get_db)):
     from app.api.legal import TERMS_VERSION
     if not settings.allow_registration:
         return RedirectResponse("/anmelden", 303)
+    voucher, voucher_error = _voucher(db, code, email)
+    again = {"company": company, "email": email, "code": grants.normalize(code), "voucher": voucher}
     if accept != "on":
-        return page(request, "registrieren.html", None, company=company, email=email,
+        return page(request, "registrieren.html", None, **again,
                     error="Bitte AGB und Auftragsverarbeitungsvertrag akzeptieren.")
+    if voucher_error:  # checked before the account exists, so nothing half-done is left behind
+        return page(request, "registrieren.html", None, **again, error=voucher_error)
     try:
         user = accounts.register(db, company, email, password, terms_version=TERMS_VERSION)
     except accounts.AccountError as exc:
-        return page(request, "registrieren.html", None, error=str(exc), company=company, email=email)
+        return page(request, "registrieren.html", None, **again, error=str(exc))
+    if code.strip():
+        try:
+            grants.redeem(db, code, user.organization, user.email)
+        except grants.GrantError:  # used by someone else in the same second: account stays, trial runs
+            db.rollback()
     resp = RedirectResponse("/einstellungen?m=registered", 303)
     set_session_cookie(resp, accounts.start_session(db, user))
     return resp

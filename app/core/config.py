@@ -55,6 +55,9 @@ class Settings:
 
     # Shared secret for the detailed health check used by scripts/monitor.py
     monitor_token: str = field(default_factory=lambda: _env("MONITOR_TOKEN"))
+    # Accounts that may open /admin (comma separated e-mail addresses)
+    admin_emails: tuple[str, ...] = field(default_factory=lambda: tuple(
+        e.strip().lower() for e in _env("ADMIN_EMAILS").split(",") if e.strip()))
     # Stripe (sk_test_… for testing, sk_live_… for real payments). Empty = plans are not enforced.
     stripe_secret_key: str = field(default_factory=lambda: _env("STRIPE_SECRET_KEY"))
     stripe_webhook_secret: str = field(default_factory=lambda: _env("STRIPE_WEBHOOK_SECRET"))

@@ -63,6 +63,7 @@ FLASH = {
     "read_only": ("info", "Mit deinem Zugang kannst du keine Rechnungen hochladen."),
     "notify_saved": ("ok", "Benachrichtigungen gespeichert."),
     "address_changed": ("ok", "Neue Eingangsadresse gespeichert. Die alte funktioniert weiterhin."),
+    "voucher": ("ok", "Gutschein eingelöst. Viel Spaß!"),
     "mail_queued": ("ok", "E-Mail wird versendet. Der Status erscheint unten bei „Versand“."),
 }
 
@@ -85,7 +86,7 @@ def require_user(user: User | None = Depends(optional_user)) -> User:
     return user
 
 
-PRIVATE_PAGES = {"passwort_neu.html", "passwort_vergessen.html", "einladung.html", "offline.html", "_result.html"}
+PRIVATE_PAGES = {"admin.html", "admin_firma.html", "admin_gutscheine.html", "passwort_neu.html", "passwort_vergessen.html", "einladung.html", "offline.html", "_result.html"}
 ROLES = {"owner": "Admin", "member": "Mitarbeiter", "advisor": "Steuerberater"}
 WRITERS = ("owner", "member")
 
@@ -112,6 +113,8 @@ def page(request: Request, name: str, user: User | None = None, **ctx):
                                                       or ctx.pop("noindex", False),
                                                       "flash": flash, "role": role, "ROLES": ROLES,
                                                       "can_write": role in WRITERS, "is_owner": role == "owner",
+                                                      "is_admin": bool(user and user.email.lower()
+                                                                       in settings.admin_emails),
                                                       **ctx})
 
 

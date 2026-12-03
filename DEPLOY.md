@@ -145,3 +145,22 @@ cd ~/apps/erechnung && git pull && docker compose up -d --build
 
 PDF Libre's `.env`: `ERECHNUNG_API_URL=http://127.0.0.1:8100`. The tools "XRechnung anzeigen"
 and "E-Rechnung prüfen" call `POST /api/v1/render`.
+
+## Admin page
+
+Put the e-mail address of your own account into `.env`, then restart the web app:
+
+```bash
+ADMIN_EMAILS=you@example.com
+docker compose up -d api
+```
+
+Log in with that account: the admin link is in Einstellungen and in the footer (`/admin`).
+
+- **Konten**: all companies, plan, source (Test, Stripe, Freigeschaltet, Gutschein), invoices this month, last login.
+- **Freischalten**: give a plan for free for a period – no Stripe, no payment. A reminder goes out 7 days before
+  the end; afterwards the company is back on Free. Does not stop the payments of a company that already pays.
+- **Gutscheine**: one-time codes (one use per code, one code per company, optionally only for one e-mail).
+  Share `https://<domain>/registrieren?code=CODE`; opening the link uses nothing, creating the account does.
+  Existing accounts enter the code under Tarif.
+- **Sperren**: logs everyone out, refuses logins and mails to the inbound address. Nothing is deleted.

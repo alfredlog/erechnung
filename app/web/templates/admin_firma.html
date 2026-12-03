@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}{{ org.name }} – Admin – {{ app_name }}{% endblock %}
+{% block head %}
+<style>
+  .facts { display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; margin-bottom:18px; }
+  .facts div { background:var(--soft); border-radius:10px; padding:12px 14px; }
+  .facts span { display:block; color:var(--muted); font-size:13px; }
+  .facts b { font-size:17px; }
+  .give { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; align-items:end; }
+  .give .wide { grid-column:1 / -1; }
+  @media (max-width: 760px) { .facts { grid-template-columns:1fr 1fr; } .give { grid-template-columns:1fr; } }
+</style>
+{% endblock %}
+{% block content %}
+<a href="/admin" class="small">← alle Konten</a>
+<div class="row spread"><h1>{{ org.name }}</h1>{% if r.blocked %}<span class="badge error">Gesperrt</span>{% endif %}</div>
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% if ok %}<div class="flash ok">{{ ok }}</div>{% endif %}
+
+<div class="facts">
+  <div><span>Tarif</span><b>{{ r.plan.name }}</b>{% if r.source %} <span>{{ r.source }}{% if r.until %} bis {{ r.until.strftime("%d.%m.%Y") }}{% endif %}</span>{% endif %}</div>
+  <div><span>Rechnungen diesen Monat</span><b>{{ r.invoices }}</b>{% if r.plan.inbound %} <span>von {{ r.plan.inbound }}</span>{% endif %}</div>
+  <div><span>Registriert</span><b>{{ r.created.strftime("%d.%m.%Y") }}</b></div>
+  <div><span>Letzte Anmeldung</span><b>{{ r.last_login.strftime("%d.%m.%Y") if r.last_login else "–" }}</b></div>
+</div>
+{% if r.stripe_status %}<p class="muted small">Stripe-Status: {{ r.stripe_status }}. Zahlende Kunden ändern ihr Abo im Stripe-Kundenportal; eine Freischaltung hier stoppt ihre Zahlungen nicht.</p>{% endif %}
+
+<div class="card">
+  <h2 style="margin-top:0">Kostenlos freischalten</h2>
+  <p class="muted small">Ohne Zahlung, ohne Stripe. Mit einer Dauer verlängert sich eine laufende Freischaltung desselben Tarifs. Die Firma bekommt 7 Tage vor dem Ende eine Erinnerung.</p>
+  <form method="post" action="/admin/firma/{{ org.id }}/freischalten" class="give">
+    <div><label for="plan">Tarif</label>
+      <select id="plan" name="plan">{% for k in GRANT_PLANS %}<option value="{{ k }}" {{ 'selected' if k == 'business' }}>{{ PLANS[k].name }}</option>{% endfor %}</select></div>
+    <div><label for="days">Dauer</label>
+      <select id="days" name="days">{% for d, l in DURATIONS %}<option value="{{ d }}" {{ 'selected' if d == 30 }}>{{ l }}</option>{% endfor %}</select></div>
+    <div><label for="until">oder bis Datum</label><input id="until" type="date" name="until"></div>
+    <div class="wide"><label for="note">Notiz (nur für dich)</label><input id="note" type="text" name="note" maxlength="200" placeholder="z. B. Pilot über Kanzlei Reuter"></div>
+    <div class="wide"><button>Freischalten</button></div>
+  </form>
+</div>
+
+{% if history %}
+<div class="card">
+  <h2 style="margin-top:0">Freischaltungen</h2>
+  <table class="small">
+    <thead><tr><th>Tarif</th><th>Bis</th><th>Herkunft</th><th></th></tr></thead>
+    <tbody>
+    {% for h in history %}{% set g, running = h.g, h.running %}
+      <tr class="{{ '' if running else 'muted' }}">
+        <td>{{ PLANS[g.plan].name }}</td>
+        <td>{{ g.ends_at.strftime("%d.%m.%Y") }}{% if g.revoked_at %} <span class="badge error">entzogen</span>{% elif running %} <span class="badge ok">läuft</span>{% endif %}</td>
+        <td>{{ "Gutschein" if g.source == "code" else "Admin" }}{% if g.note %} · {{ g.note }}{% endif %}</td>
+        <td style="text-align:right">{% if running %}
+          <form method="post" action="/admin/freischaltung/{{ g.id }}/entziehen" style="margin:0" onsubmit="return confirm('Freischaltung wirklich entziehen?')"><button class="ghost small">Entziehen</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2 style="margin-top:0">Nutzer</h2>
+  <table class="small">
+    {% for u in users %}<tr class="{{ 'muted' if u.role == 'removed' }}"><td>{{ u.email if u.role != 'removed' else 'entfernter Zugang' }}</td><td>{{ ROLES.get(u.role, "entfernt") }}</td><td class="muted">seit {{ u.created_at.strftime("%d.%m.%Y") }}</td></tr>{% endfor %}
+  </table>
+</div>
+
+{% if events %}
+<div class="card">
+  <h2 style="margin-top:0">Verlauf</h2>
+  <table class="small">
+    {% for e in events %}<tr><td class="muted" style="white-space:nowrap">{{ e.created_at.strftime("%d.%m.%Y %H:%M") }}</td>
+      <td>{{ ACTIONS.get(e.action, e.action) }}{% if e.detail.plan %} · {{ PLANS[e.detail.plan].name if e.detail.plan in PLANS else e.detail.plan }}{% endif %}{% if e.detail.until %} bis {{ e.detail.until[8:10] }}.{{ e.detail.until[5:7] }}.{{ e.detail.until[:4] }}{% endif %}{% if e.detail.code %} · {{ e.detail.code }}{% endif %}{% if e.detail.reason %} · {{ e.detail.reason }}{% endif %}{% if e.detail.by %} <span class="muted">({{ e.detail.by }})</span>{% endif %}</td></tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2 style="margin-top:0">Konto sperren</h2>
+  {% if r.blocked %}
+    <p class="muted small">Gesperrt: niemand aus dieser Firma kann sich anmelden, E-Mails an ihre Eingangsadresse werden abgewiesen. Daten bleiben erhalten.</p>
+    <form method="post" action="/admin/firma/{{ org.id }}/entsperren"><button>Entsperren</button></form>
+  {% elif org.id == user.organization_id %}
+    <p class="muted small">Das ist deine eigene Firma.</p>
+  {% else %}
+    <p class="muted small">Alle Nutzer werden sofort abgemeldet und können sich nicht mehr anmelden. E-Mails an die Eingangsadresse werden abgewiesen. Es wird nichts gelöscht – Entsperren ist jederzeit möglich.</p>
+    <form method="post" action="/admin/firma/{{ org.id }}/sperren" class="row" onsubmit="return confirm('{{ org.name }} wirklich sperren?')">
+      <input type="text" name="reason" maxlength="200" placeholder="Grund (nur für dich)" aria-label="Grund" style="max-width:320px">
+      <button class="danger">Sperren</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

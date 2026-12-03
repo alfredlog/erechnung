@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Admin – {{ app_name }}{% endblock %}
+{% block head %}
+<style>
+  table.accounts td { vertical-align:middle; }
+  table.accounts .firm a { font-weight:700; color:var(--ink); text-decoration:none; }
+  table.accounts .firm a:hover { text-decoration:underline; }
+  @media (max-width: 760px) {
+    table.accounts thead { display:none; }
+    table.accounts tr { display:grid; grid-template-columns:1fr auto; gap:2px 12px; padding:10px 0; border-bottom:1px solid var(--line); }
+    table.accounts td { border:0; padding:0; }
+    table.accounts td.firm { grid-column:1 / -1; }
+    table.accounts td.hide-m { display:none; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+{% include '_admin_nav.html' %}
+<p class="lead">{{ total }} {{ "Firma" if total == 1 else "Firmen" }}, davon {{ paying }} zahlend.{% if not billing_enabled %} Tarife sind auf diesem Server ausgeschaltet – alle Konten sind unbegrenzt.{% endif %}</p>
+<form method="get" action="/admin" class="row" style="margin-bottom:14px">
+  <input type="search" name="q" value="{{ q }}" placeholder="Firma oder E-Mail suchen" aria-label="Suche" style="max-width:320px">
+  <button class="ghost">Suchen</button>{% if q %} <a href="/admin" class="small">Alle zeigen</a>{% endif %}
+</form>
+<div class="card">
+  {% if not rows %}<p class="muted">Keine Konten gefunden.</p>{% else %}
+  <table class="accounts small">
+    <thead><tr><th>Firma</th><th>Tarif</th><th class="num">Rechnungen<br>diesen Monat</th><th>Angemeldet</th><th>Registriert</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="firm"><a href="/admin/firma/{{ r.org.id }}">{{ r.org.name }}</a>
+          {% if r.blocked %}<span class="badge error">Gesperrt</span>{% endif %}
+          <div class="muted">{{ r.owner.email if r.owner else "–" }}{% if r.users > 1 %} · {{ r.users }} Nutzer{% endif %}</div></td>
+        <td><b>{{ r.plan.name }}</b>{% if r.source %} <span class="muted">· {{ r.source }}</span>{% endif %}
+          {% if r.until %}<div class="muted">bis {{ r.until.strftime("%d.%m.%Y") }}</div>{% endif %}</td>
+        <td class="num">{{ r.invoices }}</td>
+        <td class="muted hide-m">{{ r.last_login.strftime("%d.%m.%Y") if r.last_login else "–" }}</td>
+        <td class="muted hide-m">{{ r.created.strftime("%d.%m.%Y") }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endblock %}

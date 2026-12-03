@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Gutscheine – Admin – {{ app_name }}{% endblock %}
+{% block head %}
+<style>
+  .give { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; align-items:end; }
+  .give .wide { grid-column:1 / -1; }
+  .code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-weight:700; letter-spacing:.03em; }
+  @media (max-width: 760px) {
+    .give { grid-template-columns:1fr; }
+    table.codes thead { display:none; }
+    table.codes tr { display:grid; grid-template-columns:1fr auto; gap:4px 12px; padding:10px 0; border-bottom:1px solid var(--line); }
+    table.codes td { border:0; padding:0; }
+    table.codes td:last-child { grid-row:1; grid-column:2; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+{% include '_admin_nav.html' %}
+<p class="lead">Jeder Gutschein gilt einmal, und jede Firma kann nur einen Gutschein einlösen. Das Öffnen des Links löst ihn noch nicht ein – erst das Anlegen des Kontos.</p>
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+
+{% if new %}
+<div class="card" style="border-color:var(--accent)">
+  <h2 style="margin-top:0">Gutschein <span class="code">{{ new.code }}</span> erstellt</h2>
+  <p class="muted small">{{ new_label }}{% if new.email %} · nur für {{ new.email }}{% endif %}{% if new.valid_until %} · einlösbar bis {{ new.valid_until.strftime("%d.%m.%Y") }}{% endif %}</p>
+  <label for="link">Link zum Registrieren (Code wird automatisch eingelöst)</label>
+  <div class="row"><input id="link" type="text" value="{{ base }}/registrieren?code={{ new.code }}" readonly style="flex:1">
+    <button type="button" class="small" onclick="navigator.clipboard.writeText(document.getElementById('link').value);this.textContent='Kopiert ✓'">Kopieren</button></div>
+  <p class="muted small">Wer schon ein Konto hat, gibt den Code unter Einstellungen → Tarif ein.</p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2 style="margin-top:0">Neuer Gutschein</h2>
+  <form method="post" action="/admin/gutscheine" class="give">
+    <div><label for="plan">Tarif</label>
+      <select id="plan" name="plan">{% for k in GRANT_PLANS %}<option value="{{ k }}" {{ 'selected' if k == 'business' }}>{{ PLANS[k].name }}</option>{% endfor %}</select></div>
+    <div><label for="days">Gratis für</label>
+      <select id="days" name="days">{% for d, l in DURATIONS %}<option value="{{ d }}" {{ 'selected' if d == 90 }}>{{ l }}</option>{% endfor %}</select></div>
+    <div><label for="valid_days">Einlösbar</label>
+      <select id="valid_days" name="valid_days"><option value="30">30 Tage lang</option><option value="60" selected>60 Tage lang</option><option value="180">180 Tage lang</option><option value="">ohne Ablauf</option></select></div>
+    <div><label for="email">Nur für E-Mail (optional)</label><input id="email" type="email" name="email" placeholder="info@firma.de"></div>
+    <div><label for="prefix">Präfix</label><input id="prefix" type="text" name="prefix" value="PILOT" maxlength="12"></div>
+    <div><label for="code">oder eigener Code</label><input id="code" type="text" name="code" maxlength="40" placeholder="z. B. KRAUS2027"></div>
+    <div class="wide"><label for="note">Notiz (nur für dich)</label><input id="note" type="text" name="note" maxlength="200" placeholder="z. B. Mandant von Kanzlei Reuter"></div>
+    <div class="wide"><button>Gutschein erstellen</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Alle Gutscheine</h2>
+  {% if not items %}<p class="muted">Noch keine Gutscheine.</p>{% else %}
+  <table class="small codes">
+    <thead><tr><th>Code</th><th>Inhalt</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for i in items %}
+      <tr class="{{ '' if i.state == 'Offen' else 'muted' }}">
+        <td><span class="code">{{ i.pc.code }}</span>{% if i.pc.note %}<div class="muted">{{ i.pc.note }}</div>{% endif %}</td>
+        <td>{{ i.label }}{% if i.pc.email %}<div class="muted">nur {{ i.pc.email }}</div>{% endif %}</td>
+        <td><span class="badge {{ 'info' if i.state == 'Offen' else ('ok' if i.state == 'Eingelöst' else 'warning') }}">{{ i.state }}</span>
+          {% if i.org %}<div><a href="/admin/firma/{{ i.org.id }}">{{ i.org.name }}</a> · {{ i.redeemed.strftime("%d.%m.%Y") }}</div>
+          {% elif i.state == 'Offen' and i.pc.valid_until %}<div class="muted">bis {{ i.pc.valid_until.strftime("%d.%m.%Y") }}</div>{% endif %}</td>
+        <td style="text-align:right">{% if i.state == 'Offen' %}
+          <form method="post" action="/admin/gutscheine/{{ i.pc.id }}/deaktivieren" style="margin:0"><button class="ghost small">Deaktivieren</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endblock %}
